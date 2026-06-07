@@ -1,0 +1,911 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PixeLang — Analizador Lexico</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Syne:wght@400;700;800&display=swap');
+
+  :root {
+    --bg:       #0d0d14;
+    --panel:    #12121c;
+    --surface:  #1a1a28;
+    --border:   #2a2a40;
+    --text:     #e0e0f0;
+    --muted:    #5a5a80;
+    --blue:     #7eb8f7;
+    --green:    #7ef7b0;
+    --yellow:   #f7e27e;
+    --red:      #f77e7e;
+    --purple:   #c07ef7;
+    --cyan:     #7ef7f0;
+    --orange:   #f7b07e;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'JetBrains Mono', monospace;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /*TOPBAR*/
+  #topbar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 16px;
+    height: 52px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+
+  #topbar .logo {
+    font-family: 'Syne', sans-serif;
+    font-weight: 800;
+    font-size: 18px;
+    color: var(--blue);
+    margin-right: 8px;
+    letter-spacing: -0.5px;
+  }
+
+  #topbar .sep {
+    width: 1px; height: 22px;
+    background: var(--border);
+    margin: 0 6px;
+  }
+
+  .btn {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 6px 12px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.15s;
+    white-space: nowrap;
+    background: transparent;
+  }
+  .btn:hover { filter: brightness(1.2); transform: translateY(-1px); }
+  .btn:active { transform: translateY(0); }
+
+  .btn-analyze  { color: var(--blue);   border-color: var(--blue);   }
+  .btn-clear    { color: var(--red);    border-color: var(--red);    }
+  .btn-tokens   { color: var(--green);  border-color: var(--green);  }
+  .btn-errors   { color: var(--orange); border-color: var(--orange); }
+  .btn-board    { color: var(--purple); border-color: var(--purple); }
+  .btn-colors   { color: var(--yellow); border-color: var(--yellow); }
+  .btn-coords   { color: var(--cyan);   border-color: var(--cyan);   }
+  .btn-export   { color: var(--text);   border-color: var(--border); }
+  .btn-load     { color: var(--muted);  border-color: var(--border); font-size: 10px; }
+
+  #btn-analyze {
+    background: var(--blue);
+    color: var(--bg);
+    border-color: var(--blue);
+    font-weight: 700;
+  }
+  #btn-analyze:hover { background: #a0ccff; }
+
+  .spacer { flex: 1; }
+
+  /*MAIN LAYOUT*/
+  #main {
+    display: flex;
+    flex: 1;
+    overflow: hidden;
+  }
+
+  /*LPANEL*/
+  #left {
+    width: 420px;
+    min-width: 280px;
+    display: flex;
+    flex-direction: column;
+    border-right: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+
+  .panel-label {
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--muted);
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    padding: 10px 14px 6px;
+  }
+
+  #editor-wrap {
+    flex: 1;
+    position: relative;
+    overflow: hidden;
+  }
+
+  #code-input {
+    width: 100%;
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12.5px;
+    line-height: 1.7;
+    border: none;
+    outline: none;
+    resize: none;
+    padding: 12px 14px;
+    tab-size: 4;
+  }
+
+  #status-bar {
+    padding: 7px 14px;
+    font-size: 10px;
+    color: var(--muted);
+    border-top: 1px solid var(--border);
+    background: var(--panel);
+    min-height: 30px;
+  }
+  #status-bar.ok     { color: var(--green); }
+  #status-bar.warn   { color: var(--yellow); }
+  #status-bar.error  { color: var(--red); }
+
+  #left-actions {
+    display: flex;
+    gap: 6px;
+    padding: 8px 12px;
+    background: var(--panel);
+    border-top: 1px solid var(--border);
+  }
+
+  /*RPANEL*/
+  #right {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  #canvas-wrap {
+    flex: 1;
+    overflow: auto;
+    padding: 14px;
+    background: var(--bg);
+    display: flex;
+    align-items: flex-start;
+    justify-content: flex-start;
+  }
+
+  #board-canvas {
+    display: block;
+    image-rendering: pixelated;
+  }
+
+  #canvas-placeholder {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    gap: 10px;
+    color: var(--muted);
+  }
+  #canvas-placeholder .big { font-size: 48px; }
+  #canvas-placeholder p    { font-size: 12px; }
+
+  #coord-tooltip {
+    position: fixed;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-size: 10px;
+    padding: 4px 8px;
+    border-radius: 4px;
+    pointer-events: none;
+    display: none;
+    z-index: 999;
+  }
+
+  /*MODAL*/
+  #modal-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.7);
+    z-index: 1000;
+    align-items: center;
+    justify-content: center;
+  }
+  #modal-overlay.open { display: flex; }
+
+  #modal {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    width: min(820px, 92vw);
+    max-height: 80vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    animation: slideUp 0.18s ease;
+  }
+  @keyframes slideUp {
+    from { opacity: 0; transform: translateY(18px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  #modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--border);
+  }
+  #modal-title {
+    font-family: 'Syne', sans-serif;
+    font-weight: 700;
+    font-size: 15px;
+    color: var(--text);
+  }
+  #modal-close {
+    background: none;
+    border: none;
+    color: var(--muted);
+    font-size: 20px;
+    cursor: pointer;
+    line-height: 1;
+    padding: 2px 6px;
+    border-radius: 4px;
+  }
+  #modal-close:hover { color: var(--red); background: rgba(247,126,126,0.1); }
+
+  #modal-body {
+    overflow-y: auto;
+    padding: 14px 18px;
+    flex: 1;
+  }
+
+  /*TABLE*/
+  .report-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11px;
+  }
+  .report-table th {
+    text-align: left;
+    padding: 7px 10px;
+    background: var(--surface);
+    color: var(--muted);
+    font-size: 10px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    border-bottom: 1px solid var(--border);
+    position: sticky;
+    top: 0;
+  }
+  .report-table td {
+    padding: 6px 10px;
+    border-bottom: 1px solid rgba(42,42,64,0.5);
+    color: var(--text);
+  }
+  .report-table tr:nth-child(even) td { background: rgba(26,26,40,0.5); }
+  .report-table tr:hover td { background: rgba(126,184,247,0.06); }
+
+  .tag-pr  { color: var(--blue); }
+  .tag-num { color: var(--green); }
+  .tag-str { color: var(--yellow); }
+  .tag-hex { color: var(--purple); }
+  .tag-sym { color: var(--orange); }
+  .tag-err { color: var(--red); }
+
+  .color-swatch {
+    display: inline-block;
+    width: 14px; height: 14px;
+    border-radius: 3px;
+    vertical-align: middle;
+    margin-right: 6px;
+    border: 1px solid rgba(255,255,255,0.15);
+  }
+
+  #modal-footer {
+    padding: 10px 18px;
+    border-top: 1px solid var(--border);
+    font-size: 10px;
+    color: var(--muted);
+  }
+
+  /*scrollbar*/
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+
+  input[type=file] { display: none; }
+</style>
+</head>
+<body>
+
+<!-- TOPBAR -->
+<div id="topbar">
+  <span class="logo">PixeLang</span>
+  <span style="font-size:10px;color:var(--muted)">Analizador Lexico</span>
+  <div class="sep"></div>
+  <button class="btn btn-analyze" id="btn-analyze" onclick="analizar()">⚡ Analizar</button>
+  <button class="btn btn-clear"   onclick="limpiar()">✕ Limpiar</button>
+  <div class="sep"></div>
+  <button class="btn btn-tokens"  onclick="verTokens()">Tokens</button>
+  <button class="btn btn-errors"  onclick="verErrores()">Errores</button>
+  <button class="btn btn-board"   onclick="verTablero()">Tablero</button>
+  <button class="btn btn-colors"  onclick="verColores()">Colores</button>
+  <button class="btn btn-coords"  onclick="verCoordenadas()">Coordenadas</button>
+  <div class="sep"></div>
+  <button class="btn btn-export"  onclick="exportarPNG()">Exportar PNG</button>
+  <div class="spacer"></div>
+</div>
+
+<!-- MAIN -->
+<div id="main">
+
+  <!-- LEFT: editor -->
+  <div id="left">
+    <div class="panel-label">Codigo fuente PixeLang</div>
+    <div id="editor-wrap">
+      <textarea id="code-input" spellcheck="false">PixeLang{
+    config{
+        BOARD: columns 10, rows 8;
+        NAME: "artepixel";
+    },
+    paint{
+        PIXEL: 3 4 #FF5733;
+        HORIZONTAL: 3 2 7 #33FF57;
+        VERTICAL: 5 1 6 #FFD966;
+        FILLOUT: 2 2 6 6 #CCCCCC;
+        PAINT-ALL: #FFD966;
+    }
+}</textarea>
+    </div>
+    <div id="status-bar">Listo, presiona Analizar para comenzar.</div>
+    <div id="left-actions">
+      <label class="btn btn-load" style="cursor:pointer">
+        📂 Cargar .pxl
+        <input type="file" id="file-input" accept=".pxl,.txt" onchange="cargarArchivo(event)">
+      </label>
+    </div>
+  </div>
+
+  <!-- RIGHT: tablero -->
+  <div id="right">
+    <div class="panel-label" id="board-label">Tablero</div>
+    <div id="canvas-wrap">
+      <div id="canvas-placeholder">
+        <span class="big">⬜</span>
+        <p>Escribe codigo PixeLang y presiona <strong>Analizar</strong></p>
+      </div>
+      <canvas id="board-canvas" style="display:none"></canvas>
+    </div>
+  </div>
+
+</div>
+
+<!-- TOOLTIP -->
+<div id="coord-tooltip"></div>
+
+<!-- MODAL -->
+<div id="modal-overlay" onclick="cerrarModal(event)">
+  <div id="modal">
+    <div id="modal-header">
+      <span id="modal-title"></span>
+      <button id="modal-close" onclick="cerrarModal()">×</button>
+    </div>
+    <div id="modal-body"></div>
+    <div id="modal-footer" id="modal-footer"></div>
+  </div>
+</div>
+
+<script>
+
+//  ESTRUCTURAS
+
+class Token {
+  constructor(lexema, tipo, fila, columna) {
+    this.lexema = lexema; this.tipo = tipo;
+    this.fila = fila;     this.columna = columna;
+  }
+}
+
+class ErrorLexico {
+  constructor(caracter, descripcion, fila, columna) {
+    this.caracter = caracter; this.descripcion = descripcion;
+    this.fila = fila;         this.columna = columna;
+  }
+}
+
+//  ANALIZADOR LÉXICO
+
+const PALABRAS_RESERVADAS = new Set([
+  "PixeLang","config","paint","BOARD","columns","rows",
+  "NAME","PIXEL","HORIZONTAL","VERTICAL","FILLOUT","PAINT-ALL"
+]);
+const SIMBOLOS = new Set(["{","}",":",";",","]);
+
+function analisisLexico(entrada) {
+  const tokens = [], errores = [];
+  let i = 0, fila = 1, columna = 1;
+
+  while (i < entrada.length) {
+    const c = entrada[i];
+
+    // Espacios y saltos
+    if (c === " " || c === "\t") { columna++; i++; continue; }
+    if (c === "\n") { fila++; columna = 1; i++; continue; }
+    if (c === "\r") { i++; continue; }
+
+    // Palabras
+    if (/[a-zA-Z]/.test(c)) {
+      const ic = columna;
+      let buf = "";
+      while (i < entrada.length && /[a-zA-Z0-9\-]/.test(entrada[i])) {
+        buf += entrada[i++]; columna++;
+      }
+      if (PALABRAS_RESERVADAS.has(buf))
+        tokens.push(new Token(buf, "PALABRA_RESERVADA", fila, ic));
+      else
+        errores.push(new ErrorLexico(buf, `Palabra no reconocida: ${buf}`, fila, ic));
+      continue;
+    }
+
+    // Numeros
+    if (/[0-9]/.test(c)) {
+      const ic = columna;
+      let buf = "";
+      while (i < entrada.length && /[0-9]/.test(entrada[i])) {
+        buf += entrada[i++]; columna++;
+      }
+      tokens.push(new Token(buf, "NUMERO", fila, ic));
+      continue;
+    }
+
+    // Cadenas
+    if (c === '"') {
+      const ic = columna;
+      let buf = '"'; i++; columna++;
+      let cerrada = false;
+      while (i < entrada.length) {
+        if (entrada[i] === "\n") {
+          errores.push(new ErrorLexico(buf, "Cadena de texto no cerrada", fila, ic));
+          cerrada = null; break;
+        }
+        if (entrada[i] === '"') {
+          buf += '"'; i++; columna++; cerrada = true; break;
+        }
+        buf += entrada[i++]; columna++;
+      }
+      if (cerrada === true)
+        tokens.push(new Token(buf, "CADENA_TEXTO", fila, ic));
+      else if (cerrada === false)
+        errores.push(new ErrorLexico(buf, "Cadena no cerrada (fin de archivo)", fila, ic));
+      continue;
+    }
+
+    // Colores hex
+    if (c === "#") {
+      const ic = columna;
+      let buf = "#"; i++; columna++;
+      while (i < entrada.length && /[a-zA-Z0-9]/.test(entrada[i])) {
+        buf += entrada[i++]; columna++;
+      }
+      const hex = buf.slice(1);
+      if (hex.length === 6 && /^[0-9a-fA-F]{6}$/.test(hex))
+        tokens.push(new Token(buf, "COLOR_HEX", fila, ic));
+      else
+        errores.push(new ErrorLexico(buf, "Color hexadecimal no valido", fila, ic));
+      continue;
+    }
+
+    // Símbolos
+    if (SIMBOLOS.has(c)) {
+      tokens.push(new Token(c, "SIMBOLO", fila, columna));
+      i++; columna++; continue;
+    }
+
+    // No reconocido
+    errores.push(new ErrorLexico(c, "Caracter no reconocido", fila, columna));
+    i++; columna++;
+  }
+
+  return { tokens, errores };
+}
+
+//  INTÉRPRETE → TABLERO
+
+function interpretarTokens(tokens) {
+  let columnas = 0, filas = 0, nombre = "imagen";
+  let tablero = [], celdasPintadas = [], coloresUsados = {};
+  let i = 0;
+
+  function dentro(x, y) {
+    return tablero.length > 0 && x >= 0 && x < columnas && y >= 0 && y < filas;
+  }
+  function pintar(x, y, color, instruccion) {
+    const c = color.toUpperCase();
+    tablero[y][x] = c;
+    celdasPintadas.push({ x, y, color: c, instruccion });
+    if (!coloresUsados[c]) coloresUsados[c] = { veces: 0, celdas: 0 };
+    coloresUsados[c].veces++;
+    coloresUsados[c].celdas++;
+  }
+
+  while (i < tokens.length) {
+    const t = tokens[i];
+
+    if (t.tipo === "PALABRA_RESERVADA" && t.lexema === "BOARD") {
+      i++;
+      if (i < tokens.length && tokens[i].lexema === ":") i++;
+      if (i < tokens.length && tokens[i].lexema === "columns") i++;
+      if (i < tokens.length && tokens[i].tipo === "NUMERO") { columnas = parseInt(tokens[i++].lexema); }
+      if (i < tokens.length && tokens[i].lexema === ",") i++;
+      if (i < tokens.length && tokens[i].lexema === "rows") i++;
+      if (i < tokens.length && tokens[i].tipo === "NUMERO") { filas = parseInt(tokens[i++].lexema); }
+      if (i < tokens.length && tokens[i].lexema === ";") i++;
+      tablero = Array.from({ length: filas }, () => Array(columnas).fill(null));
+      continue;
+    }
+
+    if (t.tipo === "PALABRA_RESERVADA" && t.lexema === "NAME") {
+      i++;
+      if (i < tokens.length && tokens[i].lexema === ":") i++;
+      if (i < tokens.length && tokens[i].tipo === "CADENA_TEXTO") {
+        nombre = tokens[i++].lexema.replace(/"/g, "");
+      }
+      if (i < tokens.length && tokens[i].lexema === ";") i++;
+      continue;
+    }
+
+    if (t.tipo === "PALABRA_RESERVADA" && t.lexema === "PIXEL") {
+      i++;
+      if (i < tokens.length && tokens[i].lexema === ":") i++;
+      let x=-1,y=-1,color=null;
+      if (i < tokens.length && tokens[i].tipo === "NUMERO") x = parseInt(tokens[i++].lexema);
+      if (i < tokens.length && tokens[i].tipo === "NUMERO") y = parseInt(tokens[i++].lexema);
+      if (i < tokens.length && tokens[i].tipo === "COLOR_HEX") color = tokens[i++].lexema;
+      if (i < tokens.length && tokens[i].lexema === ";") i++;
+      if (color && dentro(x,y)) pintar(x,y,color,"PIXEL");
+      continue;
+    }
+
+    if (t.tipo === "PALABRA_RESERVADA" && t.lexema === "HORIZONTAL") {
+      i++;
+      if (i < tokens.length && tokens[i].lexema === ":") i++;
+      let fh=-1,xi=-1,xf=-1,color=null;
+      if (i < tokens.length && tokens[i].tipo === "NUMERO") fh = parseInt(tokens[i++].lexema);
+      if (i < tokens.length && tokens[i].tipo === "NUMERO") xi = parseInt(tokens[i++].lexema);
+      if (i < tokens.length && tokens[i].tipo === "NUMERO") xf = parseInt(tokens[i++].lexema);
+      if (i < tokens.length && tokens[i].tipo === "COLOR_HEX") color = tokens[i++].lexema;
+      if (i < tokens.length && tokens[i].lexema === ";") i++;
+      if (color) for (let cx=xi; cx<=xf; cx++) if (dentro(cx,fh)) pintar(cx,fh,color,"HORIZONTAL");
+      continue;
+    }
+
+    if (t.tipo === "PALABRA_RESERVADA" && t.lexema === "VERTICAL") {
+      i++;
+      if (i < tokens.length && tokens[i].lexema === ":") i++;
+      let cv=-1,yi=-1,yf=-1,color=null;
+      if (i < tokens.length && tokens[i].tipo === "NUMERO") cv = parseInt(tokens[i++].lexema);
+      if (i < tokens.length && tokens[i].tipo === "NUMERO") yi = parseInt(tokens[i++].lexema);
+      if (i < tokens.length && tokens[i].tipo === "NUMERO") yf = parseInt(tokens[i++].lexema);
+      if (i < tokens.length && tokens[i].tipo === "COLOR_HEX") color = tokens[i++].lexema;
+      if (i < tokens.length && tokens[i].lexema === ";") i++;
+      if (color) for (let cy=yi; cy<=yf; cy++) if (dentro(cv,cy)) pintar(cv,cy,color,"VERTICAL");
+      continue;
+    }
+
+    if (t.tipo === "PALABRA_RESERVADA" && t.lexema === "FILLOUT") {
+      i++;
+      if (i < tokens.length && tokens[i].lexema === ":") i++;
+      let x1=-1,y1=-1,x2=-1,y2=-1,color=null;
+      if (i < tokens.length && tokens[i].tipo === "NUMERO") x1 = parseInt(tokens[i++].lexema);
+      if (i < tokens.length && tokens[i].tipo === "NUMERO") y1 = parseInt(tokens[i++].lexema);
+      if (i < tokens.length && tokens[i].tipo === "NUMERO") x2 = parseInt(tokens[i++].lexema);
+      if (i < tokens.length && tokens[i].tipo === "NUMERO") y2 = parseInt(tokens[i++].lexema);
+      if (i < tokens.length && tokens[i].tipo === "COLOR_HEX") color = tokens[i++].lexema;
+      if (i < tokens.length && tokens[i].lexema === ";") i++;
+      if (color) for (let fy=y1;fy<=y2;fy++) for (let fx=x1;fx<=x2;fx++) if (dentro(fx,fy)) pintar(fx,fy,color,"FILLOUT");
+      continue;
+    }
+
+    if (t.tipo === "PALABRA_RESERVADA" && t.lexema === "PAINT-ALL") {
+      i++;
+      if (i < tokens.length && tokens[i].lexema === ":") i++;
+      let color=null;
+      if (i < tokens.length && tokens[i].tipo === "COLOR_HEX") color = tokens[i++].lexema;
+      if (i < tokens.length && tokens[i].lexema === ";") i++;
+      if (color && tablero.length) for (let fy=0;fy<filas;fy++) for (let fx=0;fx<columnas;fx++) pintar(fx,fy,color,"PAINT-ALL");
+      continue;
+    }
+
+    i++;
+  }
+
+  return { columnas, filas, nombre, tablero, celdasPintadas, coloresUsados };
+}
+
+//  ESTADO GLOBAL
+
+let estadoActual = null;
+
+//  ACCIONES PRINCIPALES
+
+function analizar() {
+  const codigo = document.getElementById("code-input").value;
+  if (!codigo.trim()) { setStatus("El area de codigo esta vacia.", "error"); return; }
+
+  const { tokens, errores } = analisisLexico(codigo);
+  const interp = interpretarTokens(tokens);
+  estadoActual = { tokens, errores, interp };
+
+  dibujarTablero(interp);
+
+  if (errores.length === 0) {
+    setStatus(` ${tokens.length} tokens reconocidos | Tablero ${interp.columnas}×${interp.filas} generado`, "ok");
+  } else if (interp.tablero.length > 0) {
+    setStatus(` ${tokens.length} tokens | ${errores.length} error(es) lexico(s) — tablero generado con tokens validos`, "warn");
+  } else {
+    setStatus(` ${errores.length} error(es) lexico(s) — no se pudo generar el tablero`, "error");
+  }
+}
+
+function limpiar() {
+  document.getElementById("code-input").value = "";
+  const canvas = document.getElementById("board-canvas");
+  canvas.style.display = "none";
+  document.getElementById("canvas-placeholder").style.display = "flex";
+  estadoActual = null;
+  setStatus("Listo", "");
+}
+
+function cargarArchivo(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    document.getElementById("code-input").value = e.target.result;
+    setStatus(`Archivo cargado: ${file.name}`, "ok");
+  };
+  reader.readAsText(file);
+  event.target.value = "";
+}
+
+function setStatus(msg, tipo) {
+  const bar = document.getElementById("status-bar");
+  bar.textContent = msg;
+  bar.className = tipo;
+}
+
+//  DIBUJO DEL TABLERO
+const CELDA = 34;
+const MARGEN = 28;
+const COLOR_VACIO = "#1e1e30";
+const COLOR_GRID  = "#2a2a42";
+
+function dibujarTablero(interp) {
+  const placeholder = document.getElementById("canvas-placeholder");
+  const canvas      = document.getElementById("board-canvas");
+
+  if (!interp.tablero.length) {
+    canvas.style.display = "none";
+    placeholder.style.display = "flex";
+    return;
+  }
+
+  placeholder.style.display = "none";
+  canvas.style.display = "block";
+
+  const cols = interp.columnas, rows = interp.filas;
+  canvas.width  = MARGEN + cols * CELDA + 1;
+  canvas.height = MARGEN + rows * CELDA + 1;
+
+  const ctx = canvas.getContext("2d");
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // Etiquetas X
+  ctx.font = "9px 'JetBrains Mono', monospace";
+  ctx.fillStyle = "#5a5a80";
+  ctx.textAlign = "center";
+  for (let x = 0; x < cols; x++) {
+    ctx.fillText(x, MARGEN + x * CELDA + CELDA/2, 11);
+  }
+
+  // Etiquetas Y
+  ctx.textAlign = "right";
+  for (let y = 0; y < rows; y++) {
+    ctx.fillText(y, MARGEN - 5, MARGEN + y * CELDA + CELDA/2 + 4);
+  }
+
+  // Celdas
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const px = MARGEN + x * CELDA;
+      const py = MARGEN + y * CELDA;
+      const color = interp.tablero[y][x];
+      ctx.fillStyle = color || COLOR_VACIO;
+      ctx.fillRect(px, py, CELDA, CELDA);
+      ctx.strokeStyle = COLOR_GRID;
+      ctx.lineWidth = 0.5;
+      ctx.strokeRect(px, py, CELDA, CELDA);
+    }
+  }
+
+  // Tooltip
+  canvas.onmousemove = (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const cx = e.clientX - rect.left;
+    const cy = e.clientY - rect.top;
+    const gx = Math.floor((cx - MARGEN) / CELDA);
+    const gy = Math.floor((cy - MARGEN) / CELDA);
+    const tip = document.getElementById("coord-tooltip");
+    if (gx >= 0 && gx < cols && gy >= 0 && gy < rows) {
+      const color = interp.tablero[gy][gx] || "vacío";
+      tip.textContent = `(${gx}, ${gy})  ${color}`;
+      tip.style.display = "block";
+      tip.style.left = (e.clientX + 14) + "px";
+      tip.style.top  = (e.clientY + 14) + "px";
+    } else {
+      tip.style.display = "none";
+    }
+  };
+  canvas.onmouseleave = () => {
+    document.getElementById("coord-tooltip").style.display = "none";
+  };
+}
+
+//  EXPORTAR PNG
+
+function exportarPNG() {
+  if (!estadoActual || !estadoActual.interp.tablero.length) {
+    alert("Primero analiza un código valido para generar el tablero.");
+    return;
+  }
+  const canvas = document.getElementById("board-canvas");
+  const nombre = estadoActual.interp.nombre || "imagen";
+  const link = document.createElement("a");
+  link.download = `${nombre}.png`;
+  link.href = canvas.toDataURL("image/png");
+  link.click();
+}
+
+//  MODAL GENÉRICO
+
+function abrirModal(titulo, htmlContent, total) {
+  document.getElementById("modal-title").textContent = titulo;
+  document.getElementById("modal-body").innerHTML = htmlContent;
+  document.getElementById("modal-footer").textContent = `Total: ${total} registros`;
+  document.getElementById("modal-overlay").classList.add("open");
+}
+
+function cerrarModal(e) {
+  if (!e || e.target === document.getElementById("modal-overlay") || e.currentTarget.id === "modal-close") {
+    document.getElementById("modal-overlay").classList.remove("open");
+  }
+}
+
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") cerrarModal({ target: document.getElementById("modal-overlay") });
+});
+
+function tablaHTML(cabeceras, filas) {
+  const ths = cabeceras.map(h => `<th>${h}</th>`).join("");
+  const trs = filas.map(fila =>
+    `<tr>${fila.map(cel => `<td>${cel}</td>`).join("")}</tr>`
+  ).join("");
+  return `<table class="report-table"><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table>`;
+}
+
+//  REPORTES
+
+const TIPO_CLASE = {
+  "PALABRA_RESERVADA": "tag-pr",
+  "NUMERO":            "tag-num",
+  "CADENA_TEXTO":      "tag-str",
+  "COLOR_HEX":         "tag-hex",
+  "SIMBOLO":           "tag-sym",
+};
+
+function verTokens() {
+  if (!estadoActual) { alert("Primero ejecuta el análisis."); return; }
+  const { tokens } = estadoActual;
+  const filas = tokens.map((t, i) => {
+    const cls = TIPO_CLASE[t.tipo] || "";
+    return [
+      i+1,
+      `<span class="${cls}">${escHtml(t.lexema)}</span>`,
+      `<span class="${cls}">${t.tipo}</span>`,
+      t.fila, t.columna
+    ];
+  });
+  abrirModal("▦ Reporte de Tokens", tablaHTML(["#","Lexema","Tipo","Fila","Columna"], filas), tokens.length);
+}
+
+function verErrores() {
+  if (!estadoActual) { alert("Primero ejecuta el analisis."); return; }
+  const { errores } = estadoActual;
+  if (errores.length === 0) {
+    abrirModal("Errores Léxicos",
+      `<p style="color:var(--green);padding:20px;text-align:center"> No se encontraron errores lexicos.</p>`, 0);
+    return;
+  }
+  const filas = errores.map((e, i) => [
+    i+1,
+    `<span class="tag-err">${escHtml(e.caracter)}</span>`,
+    `<span class="tag-err">${escHtml(e.descripcion)}</span>`,
+    e.fila, e.columna
+  ]);
+  abrirModal("Reporte de Errores Lexicos", tablaHTML(["#","Carácter","Descripcion","Fila","Columna"], filas), errores.length);
+}
+
+function verTablero() {
+  if (!estadoActual || !estadoActual.interp.tablero.length) {
+    alert("No hay tablero generado."); return;
+  }
+  const { interp } = estadoActual;
+  const totalCeldas   = interp.columnas * interp.filas;
+  const pintadas      = interp.tablero.flat().filter(Boolean).length;
+  const vacias        = totalCeldas - pintadas;
+  const filas = [
+    ["Nombre de imagen",  interp.nombre],
+    ["Columnas",          interp.columnas],
+    ["Filas",             interp.filas],
+    ["Total de celdas",   totalCeldas],
+    ["Celdas pintadas",   pintadas],
+    ["Celdas vacias",     vacias],
+    ["Colores distintos", Object.keys(interp.coloresUsados).length],
+  ];
+  abrirModal("Reporte del Tablero Generado", tablaHTML(["Propiedad","Valor"], filas), filas.length);
+}
+
+function verColores() {
+  if (!estadoActual || !estadoActual.interp.tablero.length) {
+    alert("No hay datos de colores."); return;
+  }
+  const { coloresUsados } = estadoActual.interp;
+  const filas = Object.entries(coloresUsados).map(([color, d], i) => [
+    i+1,
+    `<span class="color-swatch" style="background:${color}"></span>${color}`,
+    d.veces,
+    d.celdas
+  ]);
+  abrirModal(" Reporte de Colores Utilizados",
+    tablaHTML(["#","Color","Veces invocado","Celdas afectadas"], filas),
+    filas.length);
+}
+
+function verCoordenadas() {
+  if (!estadoActual || !estadoActual.interp.celdasPintadas.length) {
+    alert("No hay coordenadas pintadas."); return;
+  }
+  const { celdasPintadas } = estadoActual.interp;
+  const filas = celdasPintadas.map((c, i) => [
+    i+1, c.x, c.y,
+    `<span class="color-swatch" style="background:${c.color}"></span>${c.color}`,
+    c.instruccion
+  ]);
+  abrirModal("Coordenadas Pintadas",
+    tablaHTML(["#","X (col)","Y (fila)","Color","Instruccion"], filas),
+    filas.length);
+}
+
+//  UTILIDADES
+function escHtml(str) {
+  return String(str)
+    .replace(/&/g,"&amp;").replace(/</g,"&lt;")
+    .replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+}
+</script>
+</body>
+</html>
